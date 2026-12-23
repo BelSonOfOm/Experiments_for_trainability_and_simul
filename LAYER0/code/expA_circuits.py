@@ -16,7 +16,8 @@ WHAT THIS FILE DOES (plan approved by Charbel, 2 Nov 2026, 19:11-19:25; see LAYE
                        angles started uniformly in [0, 2 pi); loss curve, TRAIN and TEST accuracy (sign of f vs y);
   9. variance          over 500 random starts: variance of dL/d(first angle) (McClean et al. 2018) and the mean
                        over TRAIN inputs of the variance of f (the quantity of Ragone et al. 2024);
- 10. summary           CSV tables and figures.
+ 10. summary           CSV tables and figures; trained angles saved in trained_angles.npz (17 Nov 2026, for the
+                       presheaf at trained theta).
 Checks (run first): Pauli-string DLA = dense dla_check at n = 4, 6; adjoint gradient = central finite differences
 within 1e-6; all angles 0 gives f = <X> of layer zero within 1e-12 for O = sum X/n.
 SPEED (exact, no approximation): the inputs, both generators and both observables are invariant under shift, mirror
@@ -231,7 +232,7 @@ def train(psi0, y, psi_test, test_y, L, obs, sp, rng):
     f_te = params[1][0] * fx + params[1][1] * fzz
     acc = lambda f, yy: float(np.mean(np.where(f > 0, 1, -1) == yy))
     return {"curve": np.array(curve), "train_acc": acc(f_tr, y), "test_acc": acc(f_te, test_y),
-            "a": float(params[1][0]), "b": float(params[1][1])}
+            "a": float(params[1][0]), "b": float(params[1][1]), "angles": params[0].copy()}
 
 
 # ------------------------------------------------------------------ 9. variance
@@ -359,11 +360,12 @@ def checks() -> None:
 def main() -> None:
     """WHAT: checks, then for each periodic problem, observable and depth: one training run and the variance.
     Seeds: numpy default_rng([n, window index, observable index, depth index]) for reproducibility.
-    Outputs in results/expA_circuits/: runs.csv (one row per configuration), curves.npz (loss curves)."""
+    Outputs in results/expA_circuits/: runs.csv (one row per configuration), curves.npz (loss curves),
+    trained_angles.npz (trained (theta, phi) per round, same keys as curves.npz; added 17 Nov 2026 for the presheaf)."""
     import pandas as pd
     checks()
     OUT.mkdir(parents=True, exist_ok=True)
-    rows, curves = [], {}
+    rows, curves, trained_angles = [], {}, {}
     tasks = sorted([t for t in tfim_task_ids() if describe(t)["boundary"] == "periodic"],
                    key=lambda t: (describe(t)["n"], describe(t)["window"]))
     for t in tasks:
@@ -383,6 +385,7 @@ def main() -> None:
                 var_res = variance(psi_tr, y_tr, L, obs, sp, np.random.default_rng(seed + [1]))
                 key = f"{n}_{info['window']}_{obs}_{label}"
                 curves[key] = tr_res["curve"]
+                trained_angles[key] = tr_res["angles"]                  # (L, 2): trained (theta, phi) per round
                 rows.append({"task_id": t, **info, "dim_g": dim, "observable": obs, "depth": label, "L": L,
                              "loss_start": float(tr_res["curve"][0]), "loss_end": float(tr_res["curve"][-1]),
                              "train_acc": tr_res["train_acc"], "test_acc": tr_res["test_acc"],
@@ -393,6 +396,7 @@ def main() -> None:
                       f"Var dL/dtheta1 {var_res['var_grad_first']:.2e}, Var f {var_res['mean_var_f']:.2e}", flush=True)
         pd.DataFrame(rows).to_csv(OUT / "runs.csv", index=False)
         np.savez(OUT / "curves.npz", **curves)
+        np.savez(OUT / "trained_angles.npz", **trained_angles)
     print("done")
 
 
